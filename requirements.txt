@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+openai
+python-dotenv
+pydantic
+pydantic-settings
+langgraph
+langchain-core
+sqlglot

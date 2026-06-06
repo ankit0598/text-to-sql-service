@@ -1,0 +1,33 @@
+# filename: app/validators/intent_detector.py
+
+from app.models.sql_intent import SQLIntent
+
+
+class IntentDetector:
+    def detect(
+            self,
+            question: str
+    ) -> SQLIntent:
+        
+        question = question.lower()
+        if "stored procedure" in question: return SQLIntent.STORED_PROCEDURE
+        if "procedure" in question: return SQLIntent.STORED_PROCEDURE
+        if "create view" in question: return SQLIntent.VIEW
+        if "view" in question: return SQLIntent.VIEW
+        if "function" in question: return SQLIntent.FUNCTION
+        if "trigger" in question: return SQLIntent.TRIGGER
+        if "index" in question: return SQLIntent.INDEX
+        if "table" in question and any(kw in question for kw in ["create", "alter", "drop"]): return SQLIntent.TABLE
+        if any(
+            word in question
+            for word in [
+                "select",
+                "show",
+                "find",
+                "get",
+                "list",
+                "top"
+            ]
+        ): return SQLIntent.QUERY
+
+        return SQLIntent.SCRIPT
