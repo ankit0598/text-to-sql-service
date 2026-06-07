@@ -4,7 +4,7 @@
 from app.clients.azure_openai_client import AzureOpenAIClient
 from app.graph.sql_generation_graph import sql_generation_graph
 from app.models.validation_result import ValidationResult
-from app.retrievers.schema_retriever import SchemaRetriever
+from app.retrievers.hybrid_schema_retriever import HybridSchemaRetriever
 from app.validators.sql_validator import SQLValidator
 
 
@@ -64,7 +64,7 @@ def test_sql_generation_graph_repairs_invalid_sql_and_completes(monkeypatch):
         assert sql.strip()
         return validation_outputs.pop(0)
 
-    monkeypatch.setattr(SchemaRetriever, "retrieve", fake_retrieve)
+    monkeypatch.setattr(HybridSchemaRetriever, "retrieve", fake_retrieve)
     monkeypatch.setattr(AzureOpenAIClient, "generate_completion", fake_generate_completion)
     monkeypatch.setattr(SQLValidator, "validate", fake_validate)
 

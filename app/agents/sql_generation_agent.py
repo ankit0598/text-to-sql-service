@@ -27,8 +27,8 @@ class SQLGenerationAgent(BaseAgent):
         print(f"Intent: {state.intent}")
         print(f"Question: {state.question}")
         
-        # For META_QUERY, don't use schema context (it biases the LLM)
-        schema_context = "" if state.intent == SQLIntent.META_QUERY.value else state.schema_context
+        # For SCHEMA queries, don't use schema context (it biases the LLM)
+        schema_context = "" if state.intent == SQLIntent.SCHEMA.value else state.schema_context
         
         # Build intent-specific SQL generation prompt
         prompt = build_sql_generation_prompt(

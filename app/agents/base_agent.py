@@ -24,7 +24,7 @@ class BaseAgent(ABC):
     def _start_timing(self, state: SQLAgentState, operation: str) -> float:
         """Start timing an operation."""
         start_time = time.perf_counter()
-        print(f"⏱️  Starting: {operation}")
+        print(f"[T]  Starting: {operation}")
         return start_time
     
     def _end_timing(
@@ -44,4 +44,4 @@ class BaseAgent(ABC):
             "end_timestamp": end_time
         }
         
-        print(f"⏱️  Completed: {operation} ({duration:.3f}s)")
+        print(f"[T]  Completed: {operation} ({duration:.3f}s)")

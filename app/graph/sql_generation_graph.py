@@ -1,5 +1,3 @@
-# filename: app/graph/sql_generation_graph.py
-
 from langgraph.graph import StateGraph, END
 from app.graph.state import SQLAgentState
 from app.agents.intent_agent import IntentAgent
@@ -31,13 +29,14 @@ workflow.set_entry_point("intent_agent")
 # Intent-based routing
 def route_intent(state: SQLAgentState) -> str:
     """Route based on detected intent."""
-    # META_QUERY queries the catalog itself, so skip schema retrieval
-    if state.intent == SQLIntent.META_QUERY.value:
+    # SCHEMA queries the catalog itself, so skip schema retrieval
+    if state.intent == SQLIntent.SCHEMA.value:
         return "sql_agent"
     
     # All other intents need schema context
     if state.intent in [
-        SQLIntent.TABLE.value,
+        SQLIntent.CREATE.value,
+        SQLIntent.UPDATE.value,
         SQLIntent.VIEW.value,
         SQLIntent.INDEX.value,
         SQLIntent.TRIGGER.value,
@@ -47,8 +46,8 @@ def route_intent(state: SQLAgentState) -> str:
     ]:
         return "schema_agent"
     
-    # Fallback to SQL generation
-    return "sql_agent"
+    # Unknown intent defaults to schema retrieval first
+    return "schema_agent"
 
 workflow.add_conditional_edges(
     "intent_agent",

@@ -24,7 +24,7 @@ def build_sql_generation_prompt(
     # Route to intent-specific prompt builder
     if intent == SQLIntent.QUERY.value:
         return _build_query_prompt(user_question, schema_context)
-    elif intent == SQLIntent.META_QUERY.value:
+    elif intent == SQLIntent.SCHEMA.value:
         return _build_meta_query_prompt(user_question, schema_context)
     elif intent == SQLIntent.STORED_PROCEDURE.value:
         return _build_stored_procedure_prompt(user_question, schema_context)
@@ -32,8 +32,10 @@ def build_sql_generation_prompt(
         return _build_view_prompt(user_question, schema_context)
     elif intent == SQLIntent.FUNCTION.value:
         return _build_function_prompt(user_question, schema_context)
-    elif intent == SQLIntent.TABLE.value:
+    elif intent == SQLIntent.CREATE.value:
         return _build_table_prompt(user_question, schema_context)
+    elif intent == SQLIntent.UPDATE.value:
+        return _build_update_prompt(user_question, schema_context)
     elif intent == SQLIntent.INDEX.value:
         return _build_index_prompt(user_question, schema_context)
     elif intent == SQLIntent.TRIGGER.value:
@@ -389,5 +391,48 @@ INSTRUCTIONS:
 5. Return ONLY the SQL - no explanations
 
 GENERATED TRIGGER:"""
+    
+    return prompt
+
+
+def _build_update_prompt(user_question: str, schema_context: str) -> str:
+    """Build INSERT/UPDATE/DELETE prompt."""
+    
+    prompt = f"""{SQL_SYSTEM_PROMPT}
+
+DATABASE SCHEMA (Use ONLY these tables and columns):
+{schema_context}
+
+UPDATE/INSERT/DELETE EXAMPLES:
+
+Example 1 - INSERT:
+Question: Add new customer order
+SQL:
+INSERT INTO orders (customer_id, order_date, total_amount)
+VALUES (123, GETDATE(), 500.00);
+
+Example 2 - UPDATE:
+Question: Update customer status to active
+SQL:
+UPDATE customers
+SET status = 'active', updated_date = GETDATE()
+WHERE customer_id = 456;
+
+Example 3 - DELETE:
+Question: Remove cancelled orders
+SQL:
+DELETE FROM orders
+WHERE status = 'cancelled' AND order_date < DATEADD(MONTH, -6, GETDATE());
+
+USER QUESTION: {user_question}
+
+INSTRUCTIONS:
+1. Use appropriate DML statement (INSERT/UPDATE/DELETE)
+2. Verify all referenced columns exist
+3. Include WHERE clause for UPDATE/DELETE (except bulk inserts)
+4. Use proper date functions (GETDATE(), DATEADD, etc.)
+5. Return ONLY the SQL - no explanations
+
+GENERATED SQL:"""
     
     return prompt
