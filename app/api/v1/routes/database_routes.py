@@ -10,6 +10,7 @@ Endpoints:
 """
 
 import logging
+import sys
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
@@ -65,16 +66,42 @@ async def connect_database(
         HTTPException 503: SQL Server unreachable (if connection test fails immediately)
     """
     try:
+        # Print request info
+        print(f"\n{'='*60}")
+        sys.stdout.flush()
+        print(f"[>>] DATABASE CONNECTION REQUEST")
+        sys.stdout.flush()
+        print(f"{'='*60}")
+        sys.stdout.flush()
+        print(f"Database: {request.database_name}")
+        sys.stdout.flush()
+        print(f"Server: {request.server or 'localhost'}")
+        sys.stdout.flush()
+        print(f"Description: {request.description or 'N/A'}")
+        sys.stdout.flush()
+        print(f"{'='*60}\n")
+        sys.stdout.flush()
+        
         config = registry.add_database(
             database_name=request.database_name,
             server=request.server,
             description=request.description,
         )
+        print(f"[OK] Database registered successfully")
+        sys.stdout.flush()
+        print(f"ID: {config.id}")
+        sys.stdout.flush()
+        print(f"Status: {config.status}")
+        sys.stdout.flush()
+        print(f"{'='*60}\n")
+        sys.stdout.flush()
         logger.info(f"[Database Routes] Registered database: {config.id}")
         return DatabaseConfigResponse(**config.dict())
 
     except ValueError as e:
         # Invalid request parameters
+        print(f"[!!] Invalid request: {e}\n")
+        sys.stdout.flush()
         logger.warning(f"[Database Routes] Invalid request: {e}")
         raise HTTPException(
             status_code=400,
@@ -122,15 +149,35 @@ async def list_databases(
         DatabaseListResponse with list of configurations and total count
     """
     try:
+        print(f"\n{'='*60}")
+        sys.stdout.flush()
+        print(f"[>>] LIST DATABASES REQUEST")
+        sys.stdout.flush()
+        print(f"Status filter: {status or 'None'} | Limit: {limit} | Offset: {offset}")
+        sys.stdout.flush()
+        print(f"{'='*60}")
+        sys.stdout.flush()
+        
         databases, total_count = registry.list_databases(
             status_filter=status, limit=limit, offset=offset
         )
+        
+        print(f"[OK] Retrieved {len(databases)} databases (total: {total_count})")
+        sys.stdout.flush()
+        for db in databases:
+            print(f"  * {db.id}: {db.database_name} [{db.status}]")
+            sys.stdout.flush()
+        print(f"{'='*60}\n")
+        sys.stdout.flush()
+        
         logger.debug(f"[Database Routes] Listed {len(databases)} databases (total={total_count})")
         return DatabaseListResponse(
             databases=[DatabaseConfigResponse(**db.dict()) for db in databases],
             total_count=total_count,
         )
     except Exception as e:
+        print(f"[!!] Error listing databases: {e}\n")
+        sys.stdout.flush()
         logger.error(f"[Database Routes] Error listing databases: {e}")
         raise HTTPException(
             status_code=500,
@@ -162,9 +209,21 @@ async def get_schema_metadata(database_id: str) -> SchemaRefreshResponse:
         HTTPException 503: Schema not cached and connection failed
     """
     try:
+        # Print request info
+        print(f"\n{'='*60}")
+        sys.stdout.flush()
+        print(f"[>>] GET SCHEMA REQUEST")
+        sys.stdout.flush()
+        print(f"Database ID: {database_id}")
+        sys.stdout.flush()
+        print(f"{'='*60}")
+        sys.stdout.flush()
+        
         # Get database config
         db_config = registry.get_database(database_id)
         if not db_config:
+            print(f"[!!] Database '{database_id}' not found")
+            sys.stdout.flush()
             raise HTTPException(
                 status_code=404,
                 detail={
@@ -180,10 +239,21 @@ async def get_schema_metadata(database_id: str) -> SchemaRefreshResponse:
             column_count = sum(len(t.columns) for t in schema.tables)
             loaded_at = db_config.last_connected_at
 
+            print(f"[OK] Schema loaded successfully")
+            sys.stdout.flush()
+            print(f"Tables: {table_count} | Columns: {column_count}")
+            sys.stdout.flush()
+            print(f"Last loaded: {loaded_at}")
+            sys.stdout.flush()
+
             # Calculate cache expiration time
             ttl = settings.SCHEMA_CACHE_TTL_SECONDS
             from datetime import timedelta, datetime
             cache_expires_at = loaded_at + timedelta(seconds=ttl) if loaded_at else None
+            print(f"Cache TTL: {ttl}s")
+            sys.stdout.flush()
+            print(f"{'='*60}\n")
+            sys.stdout.flush()
 
             logger.debug(f"[Database Routes] Retrieved schema for {database_id}")
             return SchemaRefreshResponse(
@@ -242,9 +312,21 @@ async def refresh_schema(database_id: str) -> SchemaRefreshResponse:
         HTTPException 503: Cannot connect to database
     """
     try:
+        # Print request info
+        print(f"\n{'='*60}")
+        sys.stdout.flush()
+        print(f"[>>] REFRESH SCHEMA REQUEST")
+        sys.stdout.flush()
+        print(f"Database ID: {database_id}")
+        sys.stdout.flush()
+        print(f"{'='*60}")
+        sys.stdout.flush()
+        
         # Get database config
         db_config = registry.get_database(database_id)
         if not db_config:
+            print(f"❌ Database '{database_id}' not found")
+            sys.stdout.flush()
             raise HTTPException(
                 status_code=404,
                 detail={
@@ -255,6 +337,8 @@ async def refresh_schema(database_id: str) -> SchemaRefreshResponse:
 
         # Invalidate and reload schema
         try:
+            print(f"Invalidating cache and reloading...")
+            sys.stdout.flush()
             schema_cache.invalidate_and_reload(db_config.database_name, db_config.server)
             schema = schema_cache.get_schema(db_config.database_name, db_config.server)
 
@@ -265,6 +349,13 @@ async def refresh_schema(database_id: str) -> SchemaRefreshResponse:
             table_count = len(schema.tables)
             column_count = sum(len(t.columns) for t in schema.tables)
             loaded_at = db_config.last_connected_at
+
+            print(f"[OK] Schema refreshed successfully")
+            sys.stdout.flush()
+            print(f"Tables: {table_count} | Columns: {column_count}")
+            sys.stdout.flush()
+            print(f"{'='*60}\n")
+            sys.stdout.flush()
 
             # Calculate cache expiration time
             ttl = settings.SCHEMA_CACHE_TTL_SECONDS
@@ -283,6 +374,8 @@ async def refresh_schema(database_id: str) -> SchemaRefreshResponse:
                 cache_expires_at=cache_expires_at,
             )
         except (ConnectionError, pyodbc.Error) as e:
+            print(f"[!!] Failed to refresh schema: {e}\n")
+            sys.stdout.flush()
             logger.warning(f"[Database Routes] Failed to refresh schema for {database_id}: {e}")
             raise HTTPException(
                 status_code=503,
@@ -322,8 +415,20 @@ async def remove_database(database_id: str) -> None:
         HTTPException 404: Database not registered
     """
     try:
+        # Print request info
+        print(f"\n{'='*60}")
+        sys.stdout.flush()
+        print(f"[>>] DELETE DATABASE REQUEST")
+        sys.stdout.flush()
+        print(f"Database ID: {database_id}")
+        sys.stdout.flush()
+        print(f"{'='*60}")
+        sys.stdout.flush()
+        
         removed = registry.remove_database(database_id)
         if not removed:
+            print(f"[!!] Database '{database_id}' not found")
+            sys.stdout.flush()
             raise HTTPException(
                 status_code=404,
                 detail={
@@ -331,12 +436,18 @@ async def remove_database(database_id: str) -> None:
                     "message": f"Database '{database_id}' is not registered",
                 },
             )
+        print(f"[OK] Database removed successfully")
+        sys.stdout.flush()
+        print(f"{'='*60}\n")
+        sys.stdout.flush()
         logger.info(f"[Database Routes] Removed database: {database_id}")
         return None
 
     except HTTPException:
         raise
     except Exception as e:
+        print(f"[!!] Error removing database: {e}\n")
+        sys.stdout.flush()
         logger.error(f"[Database Routes] Unexpected error removing database: {e}")
         raise HTTPException(
             status_code=500,

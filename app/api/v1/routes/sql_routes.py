@@ -1,6 +1,7 @@
 # filename: app/api/v1/routes/sql_routes.py
 
 import logging
+import sys
 from fastapi import APIRouter, HTTPException
 
 from app.models.request_models import SQLGenerationRequest
@@ -34,9 +35,25 @@ async def generate_sql(request: SQLGenerationRequest):
         HTTPException 500: Internal error during SQL generation
     """
     try:
+        # Print request info
+        print(f"\n{'='*60}")
+        sys.stdout.flush()
+        print(f"[>>] SQL GENERATION REQUEST")
+        sys.stdout.flush()
+        print(f"{'='*60}")
+        sys.stdout.flush()
+        print(f"Question: {request.question}")
+        sys.stdout.flush()
+        print(f"Database: {request.database}")
+        sys.stdout.flush()
+        print(f"{'='*60}\n")
+        sys.stdout.flush()
+        
         # Validate that database is registered
         db_config = registry.get_database(request.database)
         if not db_config:
+            print(f"[!!] Database '{request.database}' not found in registry")
+            sys.stdout.flush()
             logger.warning(f"[SQL Routes] Database '{request.database}' not registered")
             raise HTTPException(
                 status_code=404,
@@ -47,12 +64,16 @@ async def generate_sql(request: SQLGenerationRequest):
             )
 
         # Invoke graph with timing
+        print(f"[>>] Invoking SQL generation graph...")
+        sys.stdout.flush()
         result = sql_generation_graph.invoke(
             {
                 "database_name": request.database,
                 "question": request.question
             }
         )
+        print(f"[OK] Graph invocation complete")
+        sys.stdout.flush()
 
         raw_generated_sql = result.get("generated_sql", "")
         generated_sql = clean_sql_response(raw_generated_sql)
@@ -79,6 +100,24 @@ async def generate_sql(request: SQLGenerationRequest):
         # Determine if repair was attempted
         repair_attempted = retry_count > 0
 
+        # Print results and timing
+        print(f"\n{'='*60}")
+        sys.stdout.flush()
+        print(f"[**] GENERATION RESULTS")
+        sys.stdout.flush()
+        print(f"{'='*60}")
+        sys.stdout.flush()
+        print(f"SQL Type: {sql_type}")
+        sys.stdout.flush()
+        print(f"Risk Level: {risk_level}")
+        sys.stdout.flush()
+        print(f"Valid: {is_valid}")
+        sys.stdout.flush()
+        print(f"Repair Attempted: {repair_attempted}")
+        sys.stdout.flush()
+        print(f"Tables Used: {', '.join(tables_used) if tables_used else 'None'}")
+        sys.stdout.flush()
+
         # Extract timing information
         timings = result.get("timings", {})
         
@@ -95,6 +134,32 @@ async def generate_sql(request: SQLGenerationRequest):
             ) if repair_attempted else None,
             llm_total_time=timings.get("llm_total")
         )
+        
+        # Print timing breakdown
+        print(f"\n[T]  EXECUTION TIMING:")
+        sys.stdout.flush()
+        if timing_summary.intent_detection_time:
+            print(f"  - Intent detection:  {timing_summary.intent_detection_time:.3f}s")
+            sys.stdout.flush()
+        if timing_summary.schema_retrieval_time:
+            print(f"  - Schema retrieval:  {timing_summary.schema_retrieval_time:.3f}s")
+            sys.stdout.flush()
+        if timing_summary.sql_generation_time:
+            print(f"  - SQL generation:    {timing_summary.sql_generation_time:.3f}s")
+            sys.stdout.flush()
+        if timing_summary.validation_time:
+            print(f"  - Validation:        {timing_summary.validation_time:.3f}s")
+            sys.stdout.flush()
+        if timing_summary.repair_time:
+            print(f"  - Repair:            {timing_summary.repair_time:.3f}s")
+            sys.stdout.flush()
+        if timing_summary.llm_total_time:
+            print(f"  - LLM Total:         {timing_summary.llm_total_time:.3f}s")
+            sys.stdout.flush()
+        print(f"\n  >> TOTAL: {timing_summary.total_execution_time:.3f}s")
+        sys.stdout.flush()
+        print(f"{'='*60}\n")
+        sys.stdout.flush()
 
         return SQLGenerationResponse(
             success=is_valid,
@@ -118,8 +183,20 @@ async def generate_sql(request: SQLGenerationRequest):
     except HTTPException:
         raise
     except Exception as e:
+        print(f"\n[!!] ERROR in SQL generation:")
+        sys.stdout.flush()
+        print(f"{'='*60}")
+        sys.stdout.flush()
+        print(f"Exception: {str(e)}")
+        sys.stdout.flush()
+        print(f"{'='*60}\n")
+        sys.stdout.flush()
         logger.error(f"[SQL Routes] Error generating SQL: {e}", exc_info=True)
         raise HTTPException(
             status_code=500,
-            detail=str(e)
+            detail={
+                "error_code": "SQL_GENERATION_FAILED",
+                "message": "Failed to generate SQL",
+                "details": str(e)
+            }
         )

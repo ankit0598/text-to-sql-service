@@ -26,7 +26,8 @@ class TestIntentDetector:
             "Select all active users",
         ]
         for question in test_cases:
-            assert detector.detect(question) == SQLIntent.QUERY, f"Failed: {question}"
+            result = detector.detect(question)
+            assert result.intent == SQLIntent.QUERY.value, f"Failed: {question}"
     
     def test_analytical_queries(self, detector):
         """Test analytical query patterns."""
@@ -37,7 +38,8 @@ class TestIntentDetector:
             "Show revenue distribution by product category",
         ]
         for question in test_cases:
-            assert detector.detect(question) == SQLIntent.QUERY, f"Failed: {question}"
+            result = detector.detect(question)
+            assert result.intent == SQLIntent.QUERY.value, f"Failed: {question}"
     
     def test_hierarchy_queries(self, detector):
         """Test hierarchical/recursive query patterns."""
@@ -47,7 +49,8 @@ class TestIntentDetector:
             "Display recursive employee reporting structure",
         ]
         for question in test_cases:
-            assert detector.detect(question) == SQLIntent.QUERY, f"Failed: {question}"
+            result = detector.detect(question)
+            assert result.intent == SQLIntent.QUERY.value, f"Failed: {question}"
     
     def test_aggregate_queries(self, detector):
         """Test aggregation queries."""
@@ -58,7 +61,8 @@ class TestIntentDetector:
             "Sum revenue by product category",
         ]
         for question in test_cases:
-            assert detector.detect(question) == SQLIntent.QUERY, f"Failed: {question}"
+            result = detector.detect(question)
+            assert result.intent == SQLIntent.QUERY.value, f"Failed: {question}"
     
     def test_table_reference_in_query(self, detector):
         """Test queries that reference 'table' as a noun."""
@@ -69,7 +73,8 @@ class TestIntentDetector:
             "Get data from the order_items table where quantity > 5",
         ]
         for question in test_cases:
-            assert detector.detect(question) == SQLIntent.QUERY, f"Failed: {question}"
+            result = detector.detect(question)
+            assert result.intent == SQLIntent.QUERY.value, f"Failed: {question}"
     
     # ========================================
     # TABLE Intent Tests
@@ -83,7 +88,8 @@ class TestIntentDetector:
             "create temporary table temp_results (user_id int, revenue decimal)",
         ]
         for question in test_cases:
-            assert detector.detect(question) == SQLIntent.TABLE, f"Failed: {question}"
+            result = detector.detect(question)
+            assert result.intent == SQLIntent.CREATE.value, f"Failed: {question}"
     
     def test_alter_table_ddl(self, detector):
         """Test ALTER TABLE statements."""
@@ -92,7 +98,8 @@ class TestIntentDetector:
             "alter table orders drop column old_status",
         ]
         for question in test_cases:
-            assert detector.detect(question) == SQLIntent.TABLE, f"Failed: {question}"
+            result = detector.detect(question)
+            assert result.intent == SQLIntent.CREATE.value, f"Failed: {question}"
     
     def test_drop_table_ddl(self, detector):
         """Test DROP TABLE statements."""
@@ -101,7 +108,8 @@ class TestIntentDetector:
             "drop table if exists staging_data",
         ]
         for question in test_cases:
-            assert detector.detect(question) == SQLIntent.TABLE, f"Failed: {question}"
+            result = detector.detect(question)
+            assert result.intent == SQLIntent.CREATE.value, f"Failed: {question}"
     
     # ========================================
     # VIEW Intent Tests
@@ -114,7 +122,8 @@ class TestIntentDetector:
             "create view active_orders as select * from orders where status = 'active'",
         ]
         for question in test_cases:
-            assert detector.detect(question) == SQLIntent.VIEW, f"Failed: {question}"
+            result = detector.detect(question)
+            assert result.intent == SQLIntent.VIEW.value, f"Failed: {question}"
     
     def test_view_ambiguity_query_context(self, detector):
         """Test 'view' in query context (not DDL)."""
@@ -123,7 +132,8 @@ class TestIntentDetector:
             "Display a view of monthly trends",
         ]
         for question in test_cases:
-            assert detector.detect(question) == SQLIntent.QUERY, f"Failed: {question}"
+            result = detector.detect(question)
+            assert result.intent == SQLIntent.QUERY.value, f"Failed: {question}"
     
     # ========================================
     # STORED_PROCEDURE Intent Tests
@@ -137,7 +147,8 @@ class TestIntentDetector:
             "ALTER PROCEDURE update_inventory ...",
         ]
         for question in test_cases:
-            assert detector.detect(question) == SQLIntent.STORED_PROCEDURE, f"Failed: {question}"
+            result = detector.detect(question)
+            assert result.intent == SQLIntent.STORED_PROCEDURE.value, f"Failed: {question}"
     
     # ========================================
     # FUNCTION Intent Tests
@@ -150,7 +161,8 @@ class TestIntentDetector:
             "create function get_customer_tier(customer_id int) returns varchar(50)",
         ]
         for question in test_cases:
-            assert detector.detect(question) == SQLIntent.FUNCTION, f"Failed: {question}"
+            result = detector.detect(question)
+            assert result.intent == SQLIntent.FUNCTION.value, f"Failed: {question}"
     
     # ========================================
     # Regression Tests (Real-World Failures)
@@ -160,13 +172,14 @@ class TestIntentDetector:
         """
         Regression test for Test 4.2 failure.
         
-        This was incorrectly classified as TABLE instead of QUERY.
+        This was incorrectly classified as CREATE instead of QUERY.
         """
         question = (
             "Create a product category hierarchy showing all parent-child "
             "relationships from the categories table, with the full path from root to each category."
         )
-        assert detector.detect(question) == SQLIntent.QUERY
+        result = detector.detect(question)
+        assert result.intent == SQLIntent.QUERY.value
     
     def test_regression_cohort_analysis(self, detector):
         """Test cohort analysis queries."""
@@ -175,7 +188,8 @@ class TestIntentDetector:
             "in each month of 2024, calculate what percentage made a second purchase "
             "within 30 days, 60 days, and 90 days."
         )
-        assert detector.detect(question) == SQLIntent.QUERY
+        result = detector.detect(question)
+        assert result.intent == SQLIntent.QUERY.value
     
     def test_regression_market_basket(self, detector):
         """Test market basket analysis."""
@@ -183,4 +197,5 @@ class TestIntentDetector:
             "Find products that are frequently bought together. For each product, "
             "show the top 5 other products that appear in the same order."
         )
-        assert detector.detect(question) == SQLIntent.QUERY
+        result = detector.detect(question)
+        assert result.intent == SQLIntent.QUERY.value

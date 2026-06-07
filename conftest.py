@@ -1,5 +1,11 @@
 # filename: conftest.py
 
+# ============================================================================
+# PRINT OVERRIDE - Load first before pytest fixtures
+# ============================================================================
+from print_override import _print_override
+# ============================================================================
+
 import sys
 from pathlib import Path
 from unittest.mock import patch, MagicMock

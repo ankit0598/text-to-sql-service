@@ -1,6 +1,12 @@
+# Ensure print override is loaded in uvicorn worker subprocess
+try:
+    from print_override import _print_override
+except ImportError:
+    pass
+
+import logging
 from fastapi import FastAPI
 from contextlib import asynccontextmanager
-import logging
 
 from app.api.v1.routes.sql_routes import router as sql_router
 from app.api.v1.routes.database_routes import router as database_router

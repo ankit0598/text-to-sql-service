@@ -1,6 +1,7 @@
 # filename: app/validators/intent_detector.py
 
 from app.models.sql_intent import SQLIntent
+from app.models.intent_detection_models import IntentDetectionResult
 import re
 
 
@@ -93,11 +94,12 @@ class IntentDetector:
     
     # DDL structure patterns (regex)
     DDL_PATTERNS = {
-        SQLIntent.TABLE: [
+        SQLIntent.CREATE: [
+            # Table creation/modification
             r'\bcreate\s+table\b',
             r'\balter\s+table\b',
             r'\bdrop\s+table\b',
-            r'\bcreate\s+.*\s+table\s+\w+\s*\(',  # CREATE ... TABLE name (
+            r'\bcreate\s+.*\s+table\s+\w+\s*\(',
         ],
         SQLIntent.VIEW: [
             r'\bcreate\s+view\b',
@@ -123,10 +125,15 @@ class IntentDetector:
         SQLIntent.INDEX: [
             r'\bcreate\s+(unique\s+)?index\b',
             r'\bdrop\s+index\b',
+        ],
+        SQLIntent.UPDATE: [
+            r'\binsert\s+(into\s+)?\w+\b',
+            r'\bupdate\s+\w+\b',
+            r'\bdelete\s+from\b',
         ]
     }
     
-    def detect(self, question: str) -> SQLIntent:
+    def detect(self, question: str) -> IntentDetectionResult:
         """
         Detect SQL intent using multi-layered approach.
         
@@ -134,7 +141,7 @@ class IntentDetector:
             question: Natural language question
         
         Returns:
-            Detected SQLIntent
+            IntentDetectionResult with intent, reason, confidence, and detection_method
         """
         question_lower = question.lower()
         
@@ -142,7 +149,12 @@ class IntentDetector:
         # NEW: Layer 0: Check for meta-query patterns (HIGHEST PRIORITY)
         # ============================================================
         if self._is_meta_query(question_lower):
-            return SQLIntent.META_QUERY
+            return IntentDetectionResult(
+                intent=SQLIntent.SCHEMA.value,
+                reason="Matched meta-query pattern: schema inspection/metadata inquiry",
+                confidence=0.96,
+                detection_method="pattern_match"
+            )
         # ============================================================
         # END NEW SECTION
         # ============================================================
@@ -150,19 +162,34 @@ class IntentDetector:
         # Layer 1: Check for explicit DDL patterns (HIGH PRIORITY)
         ddl_intent = self._detect_ddl_pattern(question_lower)
         if ddl_intent:
-            return ddl_intent
+            return IntentDetectionResult(
+                intent=ddl_intent.value,
+                reason=f"Matched DDL pattern for {ddl_intent.value}",
+                confidence=0.97,
+                detection_method="pattern_match"
+            )
         
         # Layer 2: Score query signals (MEDIUM PRIORITY)
         query_score = self._calculate_query_score(question_lower)
         
         # If strong query signals present (score >= 3), classify as QUERY
         if query_score >= 3:
-            return SQLIntent.QUERY
+            return IntentDetectionResult(
+                intent=SQLIntent.QUERY.value,
+                reason=f"Query signal score: {query_score} (>= 3). Keywords: show, find, select, etc.",
+                confidence=0.92,
+                detection_method="keyword_scoring"
+            )
         
         # Layer 3: Legacy keyword matching (BACKWARD COMPATIBILITY)
-        legacy_intent = self._legacy_detection(question_lower, query_score)
+        legacy_intent, legacy_confidence = self._legacy_detection(question_lower, query_score)
         
-        return legacy_intent
+        return IntentDetectionResult(
+            intent=legacy_intent.value,
+            reason=f"Fallback to legacy detection. Query score: {query_score}",
+            confidence=legacy_confidence,
+            detection_method="legacy_fallback" if legacy_intent == SQLIntent.UNKNOWN else "keyword_matching"
+        )
     
     def _detect_ddl_pattern(self, question: str) -> SQLIntent | None:
         """
@@ -224,7 +251,7 @@ class IntentDetector:
         
         return score
     
-    def _legacy_detection(self, question: str, query_score: int) -> SQLIntent:
+    def _legacy_detection(self, question: str, query_score: int) -> tuple[SQLIntent, float]:
         """
         Legacy keyword-based detection for backward compatibility.
         
@@ -233,39 +260,39 @@ class IntentDetector:
             query_score: Query score from signal scoring
         
         Returns:
-            Detected SQLIntent
+            Tuple of (Detected SQLIntent, confidence_score)
         """
         # Check for specific database object keywords (non-DDL context)
         # Note: These are now checked AFTER DDL patterns, so context is clearer
         
         if "stored procedure" in question:
-            return SQLIntent.STORED_PROCEDURE
+            return (SQLIntent.STORED_PROCEDURE, 0.85)
         
         if "procedure" in question and "stored" not in question:
             # Could be ambiguous, check query score
             if query_score >= 1:
-                return SQLIntent.QUERY
-            return SQLIntent.STORED_PROCEDURE
+                return (SQLIntent.QUERY, 0.72)
+            return (SQLIntent.STORED_PROCEDURE, 0.70)
         
         if "view" in question:
             # "view" without "create/alter/drop" context
             # Could mean "view the data" (QUERY) or "create view" (VIEW)
             if query_score >= 2:
-                return SQLIntent.QUERY
-            return SQLIntent.VIEW
+                return (SQLIntent.QUERY, 0.78)
+            return (SQLIntent.VIEW, 0.75)
         
         if "function" in question:
             if query_score >= 1:
-                return SQLIntent.QUERY
-            return SQLIntent.FUNCTION
+                return (SQLIntent.QUERY, 0.73)
+            return (SQLIntent.FUNCTION, 0.80)
         
         if "trigger" in question:
-            return SQLIntent.TRIGGER
+            return (SQLIntent.TRIGGER, 0.82)
         
         if "index" in question:
             if query_score >= 1:
-                return SQLIntent.QUERY
-            return SQLIntent.INDEX
+                return (SQLIntent.QUERY, 0.74)
+            return (SQLIntent.INDEX, 0.83)
         
         # Check for "table" in context (noun vs DDL)
         if "table" in question:
@@ -276,17 +303,17 @@ class IntentDetector:
             ]):
                 # Likely referencing existing table, check if query
                 if query_score >= 1:
-                    return SQLIntent.QUERY
+                    return (SQLIntent.QUERY, 0.76)
         
         # Original query detection keywords
         if any(word in question for word in [
             "select", "show", "find", "get", "list", "top"
         ]):
-            return SQLIntent.QUERY
+            return (SQLIntent.QUERY, 0.88)
         
         # If we have any query score, default to QUERY
         if query_score >= 1:
-            return SQLIntent.QUERY
+            return (SQLIntent.QUERY, 0.71)
         
-        # Fallback to SCRIPT
-        return SQLIntent.SCRIPT
+        # Fallback to UNKNOWN
+        return (SQLIntent.UNKNOWN, 0.50)
