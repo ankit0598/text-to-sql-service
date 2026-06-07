@@ -5,7 +5,7 @@ Supports:
 - Dynamic server selection (defaults to config.SQL_SERVER)
 - Connection pooling per server/database pair
 - Connection testing for validation
-- Windows authentication (Trusted_Connection)
+- Dual authentication: Windows auth (local) + SQL Server auth (cloud/Render)
 """
 
 import logging
@@ -19,12 +19,20 @@ logger = logging.getLogger(__name__)
 
 
 class SQLConnectionFactory:
-    """Factory for creating SQL Server connections with optional server override."""
+    """
+    Factory for creating SQL Server connections with automatic auth detection.
+    
+    Supports both:
+    - Windows authentication (local development)
+    - SQL Server authentication (cloud/Render deployment)
+    """
 
     @staticmethod
     def get_connection(database_name: str, server: Optional[str] = None) -> pyodbc.Connection:
         """
-        Get a SQL Server connection to the specified database.
+        Get a SQL Server connection with automatic auth detection.
+        
+        Tries Windows auth first (local dev), falls back to SQL auth (Render).
 
         Args:
             database_name: SQL Server database name
@@ -34,27 +42,54 @@ class SQLConnectionFactory:
             pyodbc.Connection object
 
         Raises:
-            pyodbc.Error: If connection fails
+            ConnectionError: If both auth methods fail
         """
         settings = get_settings()
         server = server or settings.SQL_SERVER
 
-        connection_string = (
-            f"DRIVER={{{settings.SQL_DRIVER}}};"
-            f"SERVER={server};"
-            f"DATABASE={database_name};"
-            "Trusted_Connection=yes;"
-            "Encrypt=no;"
-            "TrustServerCertificate=yes;"
-        )
-
+        # Try 1: Windows authentication (local development)
         try:
-            connection = pyodbc.connect(connection_string)
-            logger.debug(f"[SQLConnectionFactory] Connected to {server}.{database_name}")
+            logger.debug(f"[SQLConnectionFactory] Attempting Windows auth for {server}.{database_name}...")
+            connection_string = (
+                f"DRIVER={{{settings.SQL_DRIVER}}};"
+                f"SERVER={server};"
+                f"DATABASE={database_name};"
+                "Trusted_Connection=yes;"
+                "Encrypt=yes;"
+                "TrustServerCertificate=no;"
+            )
+            connection = pyodbc.connect(connection_string, timeout=10)
+            logger.info(f"[SQLConnectionFactory] Connected via Windows auth to {server}.{database_name}")
             return connection
-        except pyodbc.Error as e:
-            logger.error(f"[SQLConnectionFactory] Connection failed for {server}.{database_name}: {e}")
-            raise
+        except Exception as e:
+            logger.debug(f"[SQLConnectionFactory] Windows auth failed: {e}")
+
+        # Try 2: SQL Server authentication (cloud/Render)
+        try:
+            logger.debug(f"[SQLConnectionFactory] Attempting SQL auth for {server}.{database_name}...")
+            
+            # Get credentials from environment (not visible in .env file on Render)
+            sql_user = getattr(settings, 'SQL_SERVER_USERNAME', None)
+            sql_pass = getattr(settings, 'SQL_SERVER_PASSWORD', None)
+            
+            if not sql_user or not sql_pass:
+                raise ValueError("SQL_SERVER_USERNAME and SQL_SERVER_PASSWORD required for SQL auth")
+            
+            connection_string = (
+                f"DRIVER={{{settings.SQL_DRIVER}}};"
+                f"SERVER={server};"
+                f"DATABASE={database_name};"
+                f"UID={sql_user};"
+                f"PWD={sql_pass};"
+                "Encrypt=yes;"
+                "TrustServerCertificate=no;"
+            )
+            connection = pyodbc.connect(connection_string, timeout=10)
+            logger.info(f"[SQLConnectionFactory] Connected via SQL auth to {server}.{database_name}")
+            return connection
+        except Exception as e:
+            logger.error(f"[SQLConnectionFactory] SQL auth failed: {e}")
+            raise ConnectionError(f"Connection failed for {server}.{database_name}: {str(e)}")
 
     @staticmethod
     def test_connection(server: str, database_name: str) -> bool:
@@ -69,7 +104,7 @@ class SQLConnectionFactory:
             True if connection successful
 
         Raises:
-            pyodbc.Error: If connection fails
+            ConnectionError: If both auth methods fail
         """
         try:
             logger.debug(f"[SQLConnectionFactory] Testing connection to {server}.{database_name}...")
@@ -77,6 +112,6 @@ class SQLConnectionFactory:
             conn.close()
             logger.info(f"[SQLConnectionFactory] Connection test passed for {server}.{database_name}")
             return True
-        except pyodbc.Error as e:
+        except Exception as e:
             logger.error(f"[SQLConnectionFactory] Connection test failed for {server}.{database_name}: {e}")
-            raise
+            raise ConnectionError(f"Connection test failed: {str(e)}") from e
