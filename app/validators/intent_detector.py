@@ -95,10 +95,11 @@ class IntentDetector:
     # DDL structure patterns (regex)
     DDL_PATTERNS = {
         SQLIntent.CREATE: [
-            # Table creation/modification
+            # Table creation
             r'\bcreate\s+table\b',
-            r'\balter\s+table\b',
-            r'\bdrop\s+table\b',
+            # Alter table (treat as CREATE for now - DDL operation)
+            r'\balter\s+.*\s+table\b',  # More flexible: "alter [something] table"
+            r'\bdrop\s+.*\s+table\b',   # More flexible: "drop [something] table"
             r'\bcreate\s+.*\s+table\s+\w+\s*\(',
         ],
         SQLIntent.VIEW: [
