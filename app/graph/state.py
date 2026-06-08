@@ -49,3 +49,15 @@ class SQLAgentState:
     total_end_time: float | None = None
 
     retry_count: int = 0
+    
+    # MCP Schema Caching Fields
+    schema_source: str = "hybrid_retriever"  # "mcp_cache" | "hybrid_retriever"
+    schema_cache_hit: bool = False  # Was cache used successfully?
+    schema_validation_result: Dict[str, Any] = field(default_factory=dict)  # {all_tables_found, missing, matched, method}
+    expected_tables: list[str] = field(default_factory=list)  # Tables expected from IntentAgent
+    finalized_tables: list[str] = field(default_factory=list)  # Final validated table names
+    similarity_match_scores: Dict[str, float] = field(default_factory=dict)  # {table_name: score}
+    intent_validation_retries: int = 0  # Current retry count for intent validation
+    max_intent_retries: int = 2  # Maximum retries allowed
+    schema_retrieval_doc_count: int = 0  # Number of documents retrieved
+    schema_retrieval_warning: str | None = None  # Any warnings during retrieval

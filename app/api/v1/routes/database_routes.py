@@ -25,6 +25,8 @@ from app.models.database_models import (
 )
 from app.services.database_registry import DatabaseRegistry
 from app.retrievers.schema_cache import SchemaCache
+from app.services.schema_cache_service import SchemaCacheService
+from app.clients.mcp_sql_server_client import MCPSQLServerClient
 from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -34,6 +36,7 @@ router = APIRouter()
 # Instantiate singleton services
 registry = DatabaseRegistry.get_instance()
 schema_cache = SchemaCache.get_instance()
+mcp_cache = SchemaCacheService.get_instance()
 settings = get_settings()
 
 
@@ -53,6 +56,9 @@ async def connect_database(
     The endpoint validates the connection by attempting to connect to the database
     before storing the configuration. If the connection fails, the database is still
     registered but marked as UNREACHABLE.
+    
+    After successful connection, the endpoint fetches and caches the complete database
+    schema using MCP SQL Server client for fast retrieval.
     
     Args:
         request: DatabaseConfigRequest with server (optional), database_name (required), description (optional)
@@ -93,6 +99,46 @@ async def connect_database(
         sys.stdout.flush()
         print(f"Status: {config.status}")
         sys.stdout.flush()
+        
+        # Step 2: Fetch schema using MCP and cache it
+        print(f"\n[>>] Fetching and caching schema via MCP...")
+        sys.stdout.flush()
+        
+        try:
+            # Build connection string
+            server = config.server or "localhost"
+            database = config.database_name
+            connection_string = f"mssql+pyodbc://{server}/{database}?driver=ODBC+Driver+17+for+SQL+Server"
+            
+            # Fetch complete schema
+            mcp_client = MCPSQLServerClient(connection_string)
+            schema_dict = mcp_client.fetch_all_schema()
+            mcp_client.close()
+            
+            # Cache schema in MCP cache service
+            cache_success = mcp_cache.store_schema(config.id, schema_dict)
+            
+            if cache_success:
+                print(f"[OK] Schema cached successfully")
+                sys.stdout.flush()
+                print(f"    Tables: {len(schema_dict.get('tables', {}))}")
+                sys.stdout.flush()
+                print(f"    Views: {len(schema_dict.get('views', []))}")
+                sys.stdout.flush()
+                print(f"    Procedures: {len(schema_dict.get('procedures', []))}")
+                sys.stdout.flush()
+                print(f"    Foreign Keys: {len(schema_dict.get('foreign_keys', []))}")
+                sys.stdout.flush()
+            else:
+                print(f"[!!] Schema caching failed")
+                sys.stdout.flush()
+        
+        except Exception as mcp_error:
+            print(f"[!!] MCP Schema fetch error: {mcp_error}")
+            sys.stdout.flush()
+            logger.warning(f"[Database Routes] MCP schema fetch failed for {config.id}: {mcp_error}")
+            # Continue anyway - schema fetching is not critical for registration
+        
         print(f"{'='*60}\n")
         sys.stdout.flush()
         logger.info(f"[Database Routes] Registered database: {config.id}")
@@ -407,6 +453,7 @@ async def remove_database(database_id: str) -> None:
     Unregister a database and remove its cached schema.
     
     After deletion, future requests referencing this database will return 404.
+    Also clears schema cache from MCP cache service.
     
     Args:
         database_id: Unique database identifier
@@ -425,6 +472,10 @@ async def remove_database(database_id: str) -> None:
         print(f"{'='*60}")
         sys.stdout.flush()
         
+        # Clear MCP cache first
+        mcp_cache.clear_cache(database_id)
+        
+        # Then remove from registry
         removed = registry.remove_database(database_id)
         if not removed:
             print(f"[!!] Database '{database_id}' not found")
@@ -437,6 +488,8 @@ async def remove_database(database_id: str) -> None:
                 },
             )
         print(f"[OK] Database removed successfully")
+        sys.stdout.flush()
+        print(f"[OK] Cache cleared")
         sys.stdout.flush()
         print(f"{'='*60}\n")
         sys.stdout.flush()
